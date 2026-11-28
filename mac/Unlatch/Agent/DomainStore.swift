@@ -1,7 +1,6 @@
 import Foundation
 
-/// Agent-owned persistence in the app-group container:
-/// `Library/Application Support/Unlatch/domains.json` plus per-domain engine directories.
+/// Agent-owned persistence outside the extension's app-group container.
 struct DomainStore {
     struct Directories {
         let state: URL
@@ -10,14 +9,22 @@ struct DomainStore {
     }
 
     let root: URL
+    let legacyRoot: URL
 
     init(appGroup: String) throws {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
+        guard DomainRecord.isSafeIdentifier(appGroup),
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
             throw UnlatchFFIError(code: "CannotSync", msg: "no app-group container for \(appGroup) (signing/entitlements mismatch?)")
         }
-        root = container.appendingPathComponent("Library/Application Support/Unlatch", isDirectory: true)
+        legacyRoot = container.appendingPathComponent("Library/Application Support/Unlatch", isDirectory: true)
+        root = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Unlatch", isDirectory: true)
+            .appendingPathComponent(appGroup, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
+
+    /// Never import extension-writable state automatically. Preserve it for explicit recovery.
+    var legacyDataPresent: Bool { FileManager.default.fileExists(atPath: legacyRoot.path) }
 
     private var file: URL { root.appendingPathComponent("domains.json") }
 
@@ -51,9 +58,11 @@ struct DomainStore {
         try encoder.encode(records).write(to: file, options: [.atomic])
     }
 
-    /// Created on demand. The cache lives in the group container on purpose: it must be on the
-    /// same volume as the extension's temporary directory so fetches are clonefile(2) copies.
+    /// Created on demand in the agent's private application support directory.
     func directories(for id: String) throws -> Directories {
+        guard DomainRecord.isSafeIdentifier(id) else {
+            throw UnlatchFFIError(code: "InvalidArgument", msg: "invalid domain id")
+        }
         let base = root.appendingPathComponent("domains", isDirectory: true).appendingPathComponent(id, isDirectory: true)
         let dirs = Directories(
             state: base.appendingPathComponent("state", isDirectory: true),
@@ -66,6 +75,7 @@ struct DomainStore {
     }
 
     func removeDirectories(for id: String) {
+        guard DomainRecord.isSafeIdentifier(id) else { return }
         let base = root.appendingPathComponent("domains", isDirectory: true).appendingPathComponent(id, isDirectory: true)
         try? FileManager.default.removeItem(at: base)
     }

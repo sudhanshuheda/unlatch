@@ -124,8 +124,8 @@ pub enum IpcRequest {
         removed: Vec<ItemId>,
         full: bool,
     },
-    /// `fetchContents(for:version:)`. The engine clones the content into `dest_dir`
-    /// (the extension's `temporaryDirectoryURL`) and returns that path.
+    /// Mac XPC requires a writable output fd and ignores `dest_dir`. Standalone
+    /// pathname clients receive a private copy in `dest_dir`.
     Fetch {
         id: ItemId,
         version: Option<u64>,

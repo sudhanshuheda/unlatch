@@ -1,13 +1,17 @@
 import Foundation
 
 /// Exported by the engine agent on its MachService. Every IPC message is one complete libunlatch
-/// frame (`IpcFrame<IpcRequest>`), optionally with the content file handle of a create/modify.
+/// frame (`IpcFrame<IpcRequest>`), with an output handle for fetch or an input handle for create/modify with content.
 /// The first frame on a connection must be `Hello { domain }`: it binds the connection to that
 /// domain's engine. Replies come back through `UnlatchClientXPC.deliver` on the same connection.
 @objc(UnlatchEngineXPC)
 public protocol UnlatchEngineXPC {
     func submit(_ frame: Data, fileHandle: FileHandle?)
+}
 
+/// Management is available only on the app-authenticated Mach service.
+@objc(UnlatchManagementXPC)
+public protocol UnlatchManagementXPC {
     // Management (menu-bar UI).
     /// JSON `[DomainSnapshot]`.
     func listDomains(reply: @escaping (Data?, String?) -> Void)
@@ -33,5 +37,6 @@ public protocol UnlatchClientXPC {
 
 public enum XPCInterfaces {
     public static func engine() -> NSXPCInterface { NSXPCInterface(with: UnlatchEngineXPC.self) }
+    public static func management() -> NSXPCInterface { NSXPCInterface(with: UnlatchManagementXPC.self) }
     public static func client() -> NSXPCInterface { NSXPCInterface(with: UnlatchClientXPC.self) }
 }

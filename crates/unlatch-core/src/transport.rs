@@ -623,6 +623,10 @@ pub fn ssh_argv(cfg: &EngineConfig, interactive: bool) -> Vec<String> {
     };
     // LZ4 per frame is ~10x cheaper than ssh's zlib (DESIGN §4).
     opt("Compression=no");
+    // The file session uses stdin/stdout. Keep login-only forwarding out of this master.
+    opt("ForwardAgent=no");
+    opt("ForwardX11=no");
+    opt("ClearAllForwardings=yes");
     opt("ServerAliveInterval=15");
     opt("ServerAliveCountMax=3");
     if !interactive {
@@ -631,7 +635,7 @@ pub fn ssh_argv(cfg: &EngineConfig, interactive: bool) -> Vec<String> {
     // One authenticated master per host: the interactive connect creates it, background
     // reconnects reuse it without prompting (D21). Short path: sun_path is 104 bytes on macOS.
     opt("ControlMaster=auto");
-    opt("ControlPath=~/.ssh/unlatch-%C");
+    opt("ControlPath=~/.ssh/unlatch-fs-%C");
     opt("ControlPersist=10m");
     if let Some(id) = identity {
         opt("IdentitiesOnly=yes");

@@ -3,6 +3,7 @@ name = "unlatch-cli"
 description = "unlatch command-line tool: agent, mount (FUSE), ls/stat/cat, doctor, probe"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lib]

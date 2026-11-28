@@ -108,8 +108,8 @@ char *unlatch_engine_call_json(const UnlatchEngine *engine, const char *request_
  * before their final reply, like Fetch. */
 UnlatchDispatcher *unlatch_dispatcher_new(const UnlatchEngine *engine, UnlatchReplyCallback reply_cb, void *ctx);
 
-/* Submit one request frame (non-blocking). `fd` (or -1) is the content file of a Create/Modify
- * with has_content; its ownership passes to libunlatch in every case. false = malformed frame. */
+/* Submit one request frame (non-blocking). `fd` (or -1) is the output file for a Mac Fetch or the input file for a
+ * Create/Modify with has_content; its ownership passes to libunlatch in every case. false = malformed frame. */
 bool unlatch_dispatcher_submit(const UnlatchDispatcher *disp, const uint8_t *frame, size_t len, int32_t fd);
 
 /* Cancel the connection's outstanding calls and free. After it returns `reply_cb` is never

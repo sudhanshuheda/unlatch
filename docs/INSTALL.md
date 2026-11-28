@@ -1,4 +1,4 @@
-# Installing Unlatch: `npx unlatch`
+# Installing Unlatch: `npx unlatchfs`
 
 Unlatch names the product, the npm package, the binaries (`unlatchd`, `unlatch`),
 `$UNLATCH_HOME` and `~/.unlatch`. Every user-facing name in the installer is defined in
@@ -16,7 +16,7 @@ Unlatch names the product, the npm package, the binaries (`unlatchd`, `unlatch`)
 the Linux test box; only the user, host and path names are changed:
 
 ```text
-$ cd ~/code && npx unlatch
+$ cd ~/code && npx unlatchfs
 › installing the Unlatch daemon
 ✓ daemon unlatchd 0.1.0 installed in /home/sam/.unlatch
 › checking this VM
@@ -27,22 +27,22 @@ Unlatch is sharing /home/sam/code
 
 On your Mac, run this in Terminal:
 
-    npx unlatch connect sam@dev.tail1234.ts.net:~/code
+    npx unlatchfs connect sam@dev.tail1234.ts.net:~/code
 
 (dev.tail1234.ts.net: Tailscale MagicDNS name (works from any device on your tailnet))
 
 If your Mac cannot reach that name, use one of these instead:
-    npx unlatch connect sam@100.101.1.2:~/code    # Tailscale IP
-    npx unlatch connect sam@dev:~/code    # this machine's host name (…)
+    npx unlatchfs connect sam@100.101.1.2:~/code    # Tailscale IP
+    npx unlatchfs connect sam@dev:~/code    # this machine's host name (…)
 ```
 
-`npx unlatch share [dir] --json` is the agent form (§4).
+`npx unlatchfs share [dir] --json` is the agent form (§4).
 
 **On the Mac.** The app has not shipped, so this output was rendered by the installer against
 the mocked app used in `test/mac.test.js`:
 
 ```text
-$ npx unlatch connect sam@dev.tail1234.ts.net:~/code
+$ npx unlatchfs connect sam@dev.tail1234.ts.net:~/code
 ✓ using your ~/.ssh/config alias "dev" for dev.tail1234.ts.net
 › checking ssh dev
 ✓ ssh works (Linux x86_64)
@@ -53,21 +53,21 @@ $ npx unlatch connect sam@dev.tail1234.ts.net:~/code
 › Syncing: 48213 entries received
 
 dev:~/code is in Finder: /Users/sam/Library/CloudStorage/Unlatch-dev-code
-Status: npx unlatch status   Remove: npx unlatch remove dev-code
+Status: npx unlatchfs status   Remove: npx unlatchfs remove dev-code
 ```
 
-Running `npx unlatch` with no arguments in a Mac terminal starts a wizard. It lists the `Host`
+Running `npx unlatchfs` with no arguments in a Mac terminal starts a wizard. It lists the `Host`
 aliases from `~/.ssh/config` (following `Include` and skipping wildcards and `Match`). You pick
 one or type `user@host`, then choose a folder (default `~`). The wizard tests ssh
 non-interactively and explains how to fix what failed: host key, key or agent, DNS/VPN,
 timeout, refused. After that it runs the same steps as `connect`.
 
-**On a Linux desktop:** `npx unlatch connect sam@dev:~/code --mount ~/dev` mounts the folder with
-FUSE (`unlatch mount`). `npx unlatch remove --mount ~/dev` unmounts it.
+**On a Linux desktop:** `npx unlatchfs connect sam@dev:~/code --mount ~/dev` mounts the folder with
+FUSE (`unlatch mount`). `npx unlatchfs remove --mount ~/dev` unmounts it.
 
 ## 2. What each mode does
 
-### VM mode (`share`, and plain `npx unlatch` on Linux)
+### VM mode (`share`, and plain `npx unlatchfs` on Linux)
 
 1. Resolves `unlatch-linux-{x64,arm64}` and verifies the packaged `unlatchd` against the
    manifest's sha256.
@@ -128,7 +128,7 @@ FUSE (`unlatch mount`). `npx unlatch remove --mount ~/dev` unmounts it.
 2. Installs the app from `unlatch-darwin-universal`. It goes into `/Applications`, or into
    `~/Applications` if `/Applications` is not writable. The steps are
    `ditto -x -k app.zip <tmp in the same dir>`, then a rename into place (an older copy is quit
-   and moved aside first), then `xattr -dr com.apple.quarantine`. The installed
+   and moved aside first). The installer preserves quarantine. It verifies the bundle against the release-pinned Apple team and bundle ID with codesign and Gatekeeper before use. The installed
    `CFBundleShortVersionString` is compared with the packaged version as semver: equal skips
    the install; **newer is never replaced** (an older `unlatch` from a stale npx cache keeps the
    newer app and warns, with action `newer`); only an older or unparseable version is replaced.
@@ -210,7 +210,7 @@ The installer reads the bundle and executable names from the platform package's
 
 ## 4. Agents (Claude Code, Codex)
 
-- `npx -y unlatch share --json` prints:
+- `npx -y unlatchfs share --json` prints:
   - `mac_command`
   - `host_guess` (bool): the first host may not work from the Mac; relay `host_hint`
   - `host_hint`: what to do about it (or `null`)
@@ -222,7 +222,7 @@ The installer reads the bundle and executable names from the platform package's
   - `linux_command`, `warnings[]` (each with its fix), `checks[]`
 
   Progress messages go nowhere in `--json` mode.
-- `npx unlatch skill` installs the skill file `npm/unlatch/skill/SKILL.md`. It is generated from
+- `npx unlatchfs skill` installs the skill file `npm/unlatch/skill/SKILL.md`. It is generated from
   `site/src/SKILL.md` by `site/build.sh` (the same text the site serves as `/SKILL.md`);
   `test/skill.test.js` fails if the copies drift:
   - Claude Code: `~/.claude/skills/unlatch/SKILL.md`

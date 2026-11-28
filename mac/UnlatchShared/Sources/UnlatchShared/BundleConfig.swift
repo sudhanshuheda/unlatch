@@ -45,6 +45,8 @@ public struct BundleConfig: Equatable {
     /// start with one of their app groups, which is how the extension reaches it.
     public var machServiceName: String { "\(appGroup).engine" }
 
+    public var managementMachServiceName: String { "\(appGroup).management" }
+
     public var appBundleID: String { "\(bundlePrefix).unlatch" }
     public var extensionBundleID: String { "\(bundlePrefix).unlatch.fileprovider" }
     public var launchAgentLabel: String { "\(bundlePrefix).unlatch.agent" }
@@ -58,8 +60,9 @@ public struct BundleConfig: Equatable {
         return "anchor apple generic and certificate leaf[subject.OU] = \"\(Self.quoteSafe(teamID))\" and (\(ids))"
     }
 
-    /// What the agent accepts: the app itself (menu-bar UI) and the File Provider extension.
-    public var agentClientRequirement: String { requirement(identifiers: [appBundleID, extensionBundleID]) }
+    /// Each service accepts only its intended client.
+    public var agentClientRequirement: String { requirement(identifiers: [extensionBundleID]) }
+    public var managementClientRequirement: String { requirement(identifiers: [appBundleID]) }
 
     /// What clients require of the agent (same executable as the app).
     public var agentRequirement: String { requirement(identifiers: [appBundleID]) }

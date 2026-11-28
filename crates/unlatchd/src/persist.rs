@@ -197,12 +197,12 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let tmp = path.with_extension(format!("tmp{}", crate::sys::getpid()));
-    let mut f = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp)?;
+    let tmp = path.with_extension(format!(
+        "tmp{}-{:016x}",
+        crate::sys::getpid(),
+        rand::random::<u64>()
+    ));
+    let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     let r = f
         .write_all(data)
         .and_then(|_| f.sync_all())

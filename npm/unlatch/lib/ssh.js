@@ -62,6 +62,7 @@ function splitUser(s) {
 
 function finish(user, host, port, p) {
   if (!host) throw new TargetError('missing host');
+  if (host.startsWith('-') || (user && user.startsWith('-'))) throw new TargetError('ssh user and host may not start with -');
   if (/[<>]/.test(host)) {
     throw new TargetError(
       `replace ${host} with the address or ~/.ssh/config Host alias you use to ssh to the VM (what you type after \`ssh\`)`
@@ -213,17 +214,18 @@ function sameHost(a, b) {
 
 /** ssh argv (without the remote command) for a target plus options. */
 function sshArgv(t, { batch = true, identity, extra = [] } = {}) {
-  const a = ['-T', '-o', 'ConnectTimeout=15'];
+  if (destination(t).startsWith('-')) throw new TargetError('ssh destination may not start with -');
+  const a = ['-T', '-a', '-x', '-o', 'ClearAllForwardings=yes', '-o', 'ControlPath=none', '-o', 'ConnectTimeout=15'];
   if (batch) a.push('-o', 'BatchMode=yes');
   if (t.port) a.push('-p', String(t.port));
   if (identity) a.push('-i', identity);
-  a.push(...extra, destination(t));
+  a.push(...extra, '--', destination(t));
   return a;
 }
 
 /** A function (remoteArgs, opts) → run result, bound to one target. */
 function sshRunner(sys, t, opts = {}) {
-  return (remote, runOpts = {}) => sys.run('ssh', [...sshArgv(t, opts), '--', ...remote], runOpts);
+  return (remote, runOpts = {}) => sys.run('ssh', [...sshArgv(t, opts), ...remote], runOpts);
 }
 
 /**
@@ -231,7 +233,7 @@ function sshRunner(sys, t, opts = {}) {
  * kind: ok | auth | hostkey | dns | timeout | refused | noroute | other
  */
 function testSsh(sys, t, opts = {}) {
-  const r = sys.run('ssh', [...sshArgv(t, opts), '--', 'echo', '__unlatch_ok__;', 'uname', '-sm'], { timeout: 30000 });
+  const r = sys.run('ssh', [...sshArgv(t, opts), 'echo', '__unlatch_ok__;', 'uname', '-sm'], { timeout: 30000 });
   if (r.status === 0 && String(r.stdout).includes('__unlatch_ok__')) {
     const uname = String(r.stdout).split('__unlatch_ok__')[1].trim().split('\n')[0] || '';
     return { ok: true, kind: 'ok', uname };

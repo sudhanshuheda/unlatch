@@ -102,7 +102,7 @@ cargo_staticlib() {
   local target="$1" out_log="$2"
   # --color never: CI sets CARGO_TERM_COLOR=always, and the colour codes would end up in the
   # native-static-libs line (ld: library 'm\e[0m' not found).
-  local args=(rustc --color never -p unlatch-ffi --lib --crate-type staticlib)
+  local args=(rustc --locked --color never -p unlatch-ffi --lib --crate-type staticlib)
   [[ "$profile" == release ]] && args+=(--release)
   [[ -n "$target" ]] && args+=(--target "$target")
   log "cargo ${args[*]} ($profile)"
@@ -202,9 +202,8 @@ build_unlatchd() {
     return 0
   fi
   if ! command -v cargo-zigbuild >/dev/null || ! command -v zig >/dev/null; then
-    if [[ -f "$UNLATCHD_OUT/unlatchd-x86_64" && -f "$UNLATCHD_OUT/unlatchd-aarch64" ]]; then
-      warn "cargo-zigbuild/zig not installed; keeping the unlatchd binaries already in $UNLATCHD_OUT"
-      return 0
+    if [[ -e "$UNLATCHD_OUT/unlatchd-x86_64" || -e "$UNLATCHD_OUT/unlatchd-aarch64" ]]; then
+      die "stale daemon staging in $UNLATCHD_OUT; set UNLATCHD_PREBUILT_DIR to trusted binaries or move the staging directory aside"
     fi
     if [[ "$strict" == 1 ]]; then
       die "unlatchd needs cargo-zigbuild and zig (brew install zig && cargo install cargo-zigbuild)"
@@ -216,7 +215,7 @@ build_unlatchd() {
     local target="$arch-unknown-linux-musl"
     ensure_rust_targets "$target"
     log "cargo zigbuild -p unlatchd --target $target ($profile)"
-    (cd "$REPO_DIR" && cargo zigbuild -p unlatchd $(cargo_profile_flag) --target "$target")
+    (cd "$REPO_DIR" && cargo zigbuild --locked -p unlatchd $(cargo_profile_flag) --target "$target")
     stage_unlatchd_file "$arch" "$TARGET_DIR/$target/$profile/unlatchd"
   done
   log "unlatchd staged in $UNLATCHD_OUT"

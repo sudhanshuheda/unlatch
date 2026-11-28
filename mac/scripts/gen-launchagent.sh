@@ -41,6 +41,8 @@ cat > "$out" <<PLIST
 	<dict>
 		<key>$UNLATCH_APP_GROUP.engine</key>
 		<true/>
+		<key>$UNLATCH_APP_GROUP.management</key>
+		<true/>
 	</dict>
 	<key>KeepAlive</key>
 	<true/>

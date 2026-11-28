@@ -414,6 +414,19 @@ impl Engine {
         self.inner.fetch(id, version, dest_dir, progress, cancel)
     }
 
+    /// Fetch into an already-open writable regular file supplied by the caller.
+    pub fn fetch_to_file(
+        &self,
+        id: ItemId,
+        version: Option<u64>,
+        file: std::fs::File,
+        progress: &dyn Fn(u64, u64),
+        cancel: &CancelToken,
+    ) -> Result<IpcItem> {
+        self.inner
+            .fetch_to_file(id, version, file, progress, cancel)
+    }
+
     /// Read a byte range (FUSE `read`), served from the cache (downloads the file on first read).
     pub fn read(&self, id: ItemId, offset: u64, len: u32) -> Result<Vec<u8>> {
         self.inner.read(id, offset, len)

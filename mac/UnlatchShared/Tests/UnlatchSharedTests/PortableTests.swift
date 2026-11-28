@@ -8,10 +8,13 @@ final class PortableTests: XCTestCase {
     func testBundleConfig() throws {
         let c = try BundleConfig.from(infoDictionary: ["UnlatchAppGroup": "ABCDE12345.dev.unlatch.unlatch", "UnlatchTeamID": "ABCDE12345", "UnlatchBundlePrefix": "dev.unlatch"])
         XCTAssertEqual(c.machServiceName, "ABCDE12345.dev.unlatch.unlatch.engine")
+        XCTAssertEqual(c.managementMachServiceName, "ABCDE12345.dev.unlatch.unlatch.management")
         XCTAssertEqual(c.extensionBundleID, "dev.unlatch.unlatch.fileprovider")
         XCTAssertEqual(c.launchAgentPlistName, "dev.unlatch.unlatch.agent.plist")
         XCTAssertEqual(c.agentClientRequirement,
-                       "anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\" and (identifier \"dev.unlatch.unlatch\" or identifier \"dev.unlatch.unlatch.fileprovider\")")
+                       "anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\" and (identifier \"dev.unlatch.unlatch.fileprovider\")")
+        XCTAssertTrue(c.managementClientRequirement.contains("identifier \"dev.unlatch.unlatch\""))
+        XCTAssertFalse(c.managementClientRequirement.contains("fileprovider"))
         XCTAssertThrowsError(try BundleConfig.from(infoDictionary: ["UnlatchAppGroup": "$(UNLATCH_APP_GROUP)", "UnlatchTeamID": "A", "UnlatchBundlePrefix": "b"]))
         let evil = BundleConfig(appGroup: "g", teamID: "A\" or true", bundlePrefix: "p")
         XCTAssertFalse(evil.agentClientRequirement.contains("\" or true"))

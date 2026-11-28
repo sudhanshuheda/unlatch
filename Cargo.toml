@@ -14,13 +14,13 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/sudhanshuheda/unlatch"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.dependencies]
 unlatch-proto = { path = "crates/unlatch-proto" }
 unlatch-core = { path = "crates/unlatch-core" }
 serde = { version = "1", features = ["derive"] }
-postcard = { version = "1", features = ["use-std"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 thiserror = "1"
 anyhow = "1"

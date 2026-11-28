@@ -67,6 +67,7 @@ function resolvePlatform(sys, { resolver = require.resolve } = {}) {
       );
     }
     const pkg = names.platformPackage(key);
+    if (!released(sys, key)) throw new NotPublishedError(notPublishedMessage(sys, key));
     try {
       dir = path.dirname(resolver(`${pkg}/package.json`, { paths: [__dirname] }));
     } catch {

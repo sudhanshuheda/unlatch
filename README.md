@@ -8,11 +8,8 @@ Unlatch puts a folder from a remote Linux machine in the Finder sidebar. It is b
 who run Claude Code or Codex on a cloud VM and want to browse, preview and drag what the agent
 writes without copying files back and forth.
 
-> **Status: pre-release.** The VM daemon, the installer and the Linux FUSE client run and are
-> tested end to end on Linux. The Mac app compiles and passes its bundle checks in CI, but it
-> has not shipped, and nothing on the Mac side has been run on a real Mac from this repository
-> yet. No npm package is published, and unlatchfs.dev is not live. To try Unlatch today, build
-> it from source ([below](#building-from-source)).
+> **Pre-release.** The published `unlatchfs@0.1.0-alpha.1` includes the Linux daemon and client.
+> The Mac app is available as a [source build](#building-from-source) using your own Apple Development identity.
 
 ## Why
 
@@ -36,7 +33,7 @@ the agent's as `name (conflict from <your Mac> <date>).ext`. Nothing is overwrit
 
 ## Install
 
-These are the commands as they will work once the packages are published.
+Choose the project folder you want to make writable in Finder.
 
 **On the VM** (over ssh, or ask the agent running there):
 
@@ -50,13 +47,14 @@ starts the index server for the folder, and prints the one command to run on you
 the host name your Mac is most likely to reach: a Tailscale name if there is one, the cloud
 provider's public address for a VM behind NAT, or a placeholder with a hint when it cannot tell.
 
-**On your Mac**, paste the line it printed into Terminal:
+**On your Mac**, follow the source-build instructions for the current alpha. A release that includes
+a Mac package will support this command:
 
 ```sh
 npx unlatchfs connect you@dev-box:~/code
 ```
 
-The first run installs Unlatch.app, adds the VM, and opens the folder in Finder. Running
+With a Mac package, the first run installs Unlatch.app, adds the VM, and opens the folder in Finder. Running
 `npx unlatchfs` on the Mac with no arguments starts a wizard that lists the hosts in your
 `~/.ssh/config`.
 
@@ -66,9 +64,9 @@ The first run installs Unlatch.app, adds the VM, and opens the folder in Finder.
 Set up Unlatch so I can browse this machine in Finder: https://unlatchfs.dev/SKILL.md
 ```
 
-The agent runs `npx -y unlatch share --json` and gives you the line for your Mac. The skill
+The agent runs `npx -y unlatchfs share --json` and reports whether the release includes the Mac app. The skill
 file the agent reads is [`site/dist/SKILL.md`](https://github.com/sudhanshuheda/unlatch/blob/dev/site/dist/SKILL.md)
-in this repository; unlatchfs.dev will serve the same file. `npx unlatchfs skill` installs it for
+in this repository. `npx unlatchfs skill` installs it for
 Claude Code (`~/.claude/skills/unlatch/`) and Codex (`~/.agents/skills/unlatch/`), so that
 "show me this folder in Finder" is enough.
 
@@ -277,7 +275,7 @@ docs/                DESIGN, TESTING, MACOS, INSTALL, PROTOCOL-NOTES, review/
 
 ## Building from source
 
-**Rust (Linux or macOS).** Rust 1.85 or later. The FUSE frontend is pure Rust and needs only
+**Rust (Linux or macOS).** Rust 1.89 or later. The FUSE frontend is pure Rust and needs only
 `fusermount3` at run time.
 
 ```sh

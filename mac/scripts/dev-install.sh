@@ -22,7 +22,7 @@ REPO_DIR="$(cd "$MAC_DIR/.." && pwd)"
 BUILD_DIR="$MAC_DIR/build"
 DERIVED="$BUILD_DIR/dd"
 APP_DEST="/Applications/Unlatch.app"
-MIN_RUST_MINOR=85 # 1.85: edition-2024 dependencies (Cargo.toml rust-version)
+MIN_RUST_MINOR=89 # Workspace minimum for rusqlite.
 
 check_only=0; unsigned=0; install=1; open_app=1
 prebuilt="${UNLATCHD_PREBUILT_DIR:-}"
@@ -200,9 +200,8 @@ if [ -n "$prebuilt" ]; then
   ok "using $prebuilt"
 elif command -v zig >/dev/null 2>&1 && command -v cargo-zigbuild >/dev/null 2>&1; then
   ok "building with zig + cargo-zigbuild"
-elif [ -f "$BUILD_DIR/unlatchd/unlatchd-x86_64" ] && [ -f "$BUILD_DIR/unlatchd/unlatchd-aarch64" ]; then
-  echo "   note: no --prebuilt directory and no zig + cargo-zigbuild: reusing the unlatchd staged earlier"
-  echo "         in mac/build/unlatchd (it may be older than this checkout; pass --prebuilt DIR to replace it)"
+elif [ -e "$BUILD_DIR/unlatchd/unlatchd-x86_64" ] || [ -e "$BUILD_DIR/unlatchd/unlatchd-aarch64" ]; then
+  fail "found a daemon staged by an earlier build" "Pass --prebuilt DIR with trusted binaries or move mac/build/unlatchd aside."
 else
   echo "   note: no --prebuilt directory and no zig + cargo-zigbuild: the app will not carry unlatchd"
   echo "         and can only use VMs where unlatchd is already on the PATH of a non-interactive ssh."
@@ -269,14 +268,39 @@ fi
 
 # ---- install ---------------------------------------------------------------------------------
 step "Installing $APP_DEST"
+# Verify both the signature on the staged copy and the identity chosen above.
+requirement="anchor apple generic and certificate leaf[subject.OU] = \"$team\" and identifier \"$prefix.unlatch\""
+verify_app() {
+  /usr/bin/codesign --verify --deep --strict "$1" &&
+    /usr/bin/codesign --verify --strict -R="$requirement" "$1"
+}
+stage="$(mktemp -d "/Applications/.unlatch-install.XXXXXXXX")" ||
+  fail "cannot stage the app in /Applications" "Use a Mac account with write access to /Applications."
+cleanup_install() {
+  if [ -e "$stage/previous.app" ]; then
+    echo "Previous app retained at $stage/previous.app" >&2
+  else
+    rm -rf "$stage"
+  fi
+}
+trap cleanup_install EXIT
+/usr/bin/ditto "$built" "$stage/Unlatch.app"
+verify_app "$stage/Unlatch.app" || fail "the staged app failed its development signature check"
 replacing=0
-if [ -e "$APP_DEST" ]; then
+if [ -L "$APP_DEST" ]; then
+  fail "$APP_DEST is a symbolic link"
+elif [ -e "$APP_DEST" ]; then
+  verify_app "$APP_DEST" || fail "the existing app has a different or invalid signing identity" \
+    "Move it aside manually if you intended to change development teams."
   replacing=1
   osascript -e 'tell application id "'"$prefix"'.unlatch" to quit' >/dev/null 2>&1 || true
-  rm -rf "$APP_DEST" 2>/dev/null || fail "cannot remove the old $APP_DEST" "sudo rm -rf \"$APP_DEST\"   # then run this script again"
+  mv "$APP_DEST" "$stage/previous.app"
 fi
-ditto "$built" "$APP_DEST" 2>/dev/null || fail "cannot write to /Applications (is this an admin account?)" \
-  "sudo ditto \"$built\" \"$APP_DEST\""
+if ! mv "$stage/Unlatch.app" "$APP_DEST"; then
+  if [ "$replacing" = 1 ] && [ ! -e "$APP_DEST" ]; then mv "$stage/previous.app" "$APP_DEST"; fi
+  fail "could not install the staged app"
+fi
+if [ "$replacing" = 1 ]; then rm -rf "$stage/previous.app"; fi
 ok "installed"
 # xcodebuild registered the build product with LaunchServices too; a second registered copy with
 # the same bundle ids can shadow the installed extension (docs/MACOS.md §4, MQ-081).

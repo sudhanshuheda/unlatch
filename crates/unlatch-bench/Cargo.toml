@@ -3,6 +3,7 @@ name = "unlatch-bench"
 description = "Network lab (netns + netem), synthetic trees, benchmarks and verification harness for Unlatch"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

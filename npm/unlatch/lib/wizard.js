@@ -31,9 +31,14 @@ async function runWizard(sys, ui, opts = {}) {
       ui.warn(e.message);
       continue;
     }
-    if (!raw.includes(':') || raw.endsWith(':')) {
-      const f = (await sys.ask('Folder on the VM [~] › ')).trim();
-      if (f) target = ssh.parseTarget(`${raw.replace(/:$/, '')}:${f}`);
+    if (target.path === '~') {
+      const folder = (await sys.ask('Folder on the VM (for example ~/code, or ~ for your entire home) › ')).trim();
+      if (!folder) {
+        ui.warn('Choose a folder to share.');
+        target = null;
+        continue;
+      }
+      target.path = ssh.parseTarget(ssh.formatTarget({ ...target, path: folder })).path;
     }
 
     ui.step(`checking ssh ${ssh.destination(target)}`);

@@ -3,6 +3,7 @@ name = "unlatchd"
 description = "Unlatch VM-side daemon: index, inotify watcher, event log, file ops"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lib]

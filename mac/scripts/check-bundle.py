@@ -12,7 +12,7 @@ now" (FP -2001). So CI checks it:
   * built Info.plists: UnlatchAppGroup / UnlatchTeamID / UnlatchBundlePrefix,
     NSExtensionFileProviderDocumentGroup == the group, pipeline depths 16/4,
     NSLocalNetworkUsageDescription, bundle ids nested under the app's;
-  * the LaunchAgent plist: MachServices == {<group>.engine}, KeepAlive, --agent,
+  * the LaunchAgent plist: MachServices == {<group>.engine, <group>.management}, KeepAlive, --agent,
     BundleProgram pointing at the app executable;
   * unlatch-askpass and (with --require-unlatchd) unlatchd + matching .sha256 in the bundle;
   * with --signed: the entitlements actually embedded by codesign say the same, and the group is
@@ -179,8 +179,8 @@ def check_bundle(app_path: Path, settings: dict[str, dict[str, str]], group: str
     agent = read_plist(contents / "Library" / "LaunchAgents" / agent_plist_name, f)
     if agent is not None:
         f.check(agent.get("Label") == f"{prefix}.unlatch.agent", f"LaunchAgent Label {agent.get('Label')!r}")
-        f.check(agent.get("MachServices") == {f"{group}.engine": True},
-                f"LaunchAgent MachServices {agent.get('MachServices')!r} != {{{group}.engine: true}}")
+        f.check(agent.get("MachServices") == {f"{group}.engine": True, f"{group}.management": True},
+                f"LaunchAgent MachServices {agent.get('MachServices')!r} does not match the engine and management services")
         f.check(agent.get("KeepAlive") is True, "LaunchAgent: KeepAlive must be true")
         prog = agent.get("BundleProgram", "")
         f.check(prog == f"Contents/MacOS/{exe}", f"LaunchAgent BundleProgram {prog!r}")

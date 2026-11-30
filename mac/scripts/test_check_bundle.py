@@ -149,7 +149,7 @@ class BundleTests(unittest.TestCase):
     def test_launchagent_contents(self) -> None:
         with (self.app / f"Contents/Library/LaunchAgents/{PREFIX}.unlatch.agent.plist").open("rb") as f:
             agent = plistlib.load(f)
-        self.assertEqual(agent["MachServices"], {f"{GROUP}.engine": True})
+        self.assertEqual(agent["MachServices"], {f"{GROUP}.engine": True, f"{GROUP}.management": True})
         self.assertEqual(agent["ProgramArguments"], ["Contents/MacOS/Unlatch", "--agent"])
         self.assertTrue(agent["KeepAlive"])
 

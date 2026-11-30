@@ -270,6 +270,35 @@ fn live_unlatchd_listing() {
             let mut names: Vec<_> = items.iter().map(|i| i.display_name.as_str()).collect();
             names.sort();
             assert_eq!(names, ["hello.txt", "sub"]);
+            // File Provider creates the output and hands its open descriptor to the agent.
+            let id = items
+                .iter()
+                .find(|i| i.display_name == "hello.txt")
+                .unwrap()
+                .entry
+                .id;
+            let path = state.path().join("download");
+            let output = std::fs::File::create_new(&path).unwrap();
+            let request = IpcFrame {
+                call: 3,
+                msg: IpcRequest::Fetch {
+                    id,
+                    version: None,
+                    dest_dir: String::new(),
+                },
+            };
+            let bytes = frame::encode(&request, false).unwrap();
+            use std::os::fd::IntoRawFd;
+            // SAFETY: live dispatcher and buffer. Ownership of the writable descriptor passes to the bridge.
+            assert!(unsafe {
+                unlatch_dispatcher_submit(d, bytes.as_ptr(), bytes.len(), output.into_raw_fd())
+            });
+            let got = replies.wait_final(&[3], Duration::from_secs(30));
+            assert!(
+                matches!(&got[&3], IpcResponse::Fetched { path, .. } if path.is_empty()),
+                "{got:?}"
+            );
+            assert_eq!(std::fs::read(path).unwrap(), b"hi");
         }
         other => panic!("unexpected {other:?}"),
     }

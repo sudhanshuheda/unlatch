@@ -4,10 +4,10 @@
 local folder. It is built for people who run coding agents (Claude Code, Codex) on remote VMs.
 
 > **Pre-release (0.1.0-alpha.1): Linux only.** What works today from npm: the VM side
-> (`npx unlatch share`: daemon install, VM checks, index server) and the Linux FUSE client
-> (`npx unlatch connect <user@vm>:<folder> --mount <dir>`) on x86_64 and arm64. **The Mac app is
+> (`npx unlatchfs share`: daemon install, VM checks, index server) and the Linux FUSE client
+> (`npx unlatchfs connect <user@vm>:<folder> --mount <dir>`) on x86_64 and arm64. **The Mac app is
 > not published yet**, so the Mac half of this README describes how it will work; on a Mac,
-> `npx unlatch connect` says so and points to
+> `npx unlatchfs connect` says so and points to
 > [building from source](https://github.com/sudhanshuheda/unlatch#building-from-source).
 
 ## One command on each side
@@ -15,7 +15,7 @@ local folder. It is built for people who run coding agents (Claude Code, Codex) 
 On the VM, over ssh (or ask your agent to run it):
 
 ```sh
-npx unlatch
+npx unlatchfs
 ```
 
 This installs the daemon, checks the VM, and prints the one command to run on your Mac
@@ -23,7 +23,7 @@ This installs the daemon, checks the VM, and prints the one command to run on yo
 published yet):
 
 ```sh
-npx unlatch connect you@your-vm:~/code
+npx unlatchfs connect you@your-vm:~/code
 ```
 
 On a cloud VM behind NAT without Tailscale, `share` asks the cloud's metadata service (AWS,
@@ -32,15 +32,15 @@ Google Cloud, Azure) for the public address. If it cannot find one, it prints
 you ssh with there.
 
 Once the Mac app ships, that command will install the app, add the VM, and open the folder in
-Finder, and `npx unlatch` on the Mac on its own will ask which host from `~/.ssh/config` to use
+Finder, and `npx unlatchfs` on the Mac on its own will ask which host from `~/.ssh/config` to use
 and which folder to show. Until then, on a Mac these commands only print how to build the app
 from source.
 
 ## For coding agents
 
 ```sh
-npx -y unlatch share --json          # on the VM: prints {"mac_command": …, "host_candidates": […], …}
-npx unlatch skill                    # teach Claude Code / Codex to do that when you ask
+npx -y unlatchfs share --json          # on the VM: prints {"mac_command": …, "host_candidates": […], …}
+npx unlatchfs skill                    # teach Claude Code / Codex to do that when you ask
 ```
 
 `skill` writes `~/.claude/skills/unlatch/SKILL.md` (Claude Code) and
@@ -96,9 +96,9 @@ approve the app under Login Items).
   uploads the daemon on first connect instead. That upload is sha256-verified. The Mac looks
   as a non-interactive ssh session does, so set `$UNLATCH_HOME` where such sessions see it.
 - `connect` never replaces a newer installed app with an older one (for example from a stale
-  npx cache); it keeps the newer app and tells you to run `npx unlatch@latest`.
+  npx cache); it keeps the newer app and tells you to run `npx unlatchfs@latest`.
 
 More: [docs/INSTALL.md](https://github.com/sudhanshuheda/unlatch/blob/dev/docs/INSTALL.md).
-The intended home page is unlatch.dev.
+Project information: https://github.com/sudhanshuheda/unlatch#readme.
 
 License: MIT OR Apache-2.0.

@@ -29,8 +29,8 @@ final class AgentClient {
     }
 
     private func makeConnection(onDrop: ((NSXPCConnection?) -> Void)? = nil) -> NSXPCConnection {
-        let c = NSXPCConnection(machServiceName: config.machServiceName, options: [])
-        c.remoteObjectInterface = XPCInterfaces.engine()
+        let c = NSXPCConnection(machServiceName: config.managementMachServiceName, options: [])
+        c.remoteObjectInterface = XPCInterfaces.management()
         c.setCodeSigningRequirement(config.agentRequirement)
         if let onDrop {
             c.invalidationHandler = { [weak c] in onDrop(c) }
@@ -63,7 +63,7 @@ final class AgentClient {
     /// One reply-or-error XPC call, resumed exactly once: reply, XPC error, or the deadline.
     private func perform<T>(
         _ lane: Lane, timeout: TimeInterval,
-        _ body: @escaping (UnlatchEngineXPC, @escaping (Result<T, Error>) -> Void) -> Void
+        _ body: @escaping (UnlatchManagementXPC, @escaping (Result<T, Error>) -> Void) -> Void
     ) async throws -> T {
         let c = connection(for: lane)
         defer { if lane == .own { c.invalidate() } }
@@ -76,7 +76,7 @@ final class AgentClient {
                 let p = c.remoteObjectProxyWithErrorHandler {
                     finish(.failure(Failure(description: "Unlatch agent unavailable: \($0.localizedDescription)")))
                 }
-                guard let proxy = p as? UnlatchEngineXPC else {
+                guard let proxy = p as? UnlatchManagementXPC else {
                     return finish(.failure(Failure(description: "Unlatch agent unavailable")))
                 }
                 body(proxy, finish)

@@ -4,16 +4,17 @@ import os
 /// Accepts XPC connections on the agent's MachService, checking each peer's code signature.
 final class AgentListener: NSObject, NSXPCListenerDelegate {
     private let agent: EngineAgent
+    private let management: Bool
 
-    init(agent: EngineAgent) {
+    init(agent: EngineAgent, management: Bool) {
         self.agent = agent
+        self.management = management
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        // Only Unlatch's own UI and extension (same team, allow-listed ids) may drive the VM
-        // through this agent's authenticated ssh session (review D11).
-        connection.setCodeSigningRequirement(agent.config.agentClientRequirement)
-        connection.exportedInterface = XPCInterfaces.engine()
+        // Each service has its own interface and an exact signed-client requirement.
+        connection.setCodeSigningRequirement(management ? agent.config.managementClientRequirement : agent.config.agentClientRequirement)
+        connection.exportedInterface = management ? XPCInterfaces.management() : XPCInterfaces.engine()
         connection.remoteObjectInterface = XPCInterfaces.client()
         let session = ClientSession(agent: agent, connection: connection)
         connection.exportedObject = session
@@ -40,11 +41,15 @@ enum AgentMain {
             exit(78) // EX_CONFIG
         }
         let listener = NSXPCListener(machServiceName: config.machServiceName)
-        let delegate = AgentListener(agent: agent)
+        let delegate = AgentListener(agent: agent, management: false)
+        let managementListener = NSXPCListener(machServiceName: config.managementMachServiceName)
+        let managementDelegate = AgentListener(agent: agent, management: true)
+        managementListener.delegate = managementDelegate
         listener.delegate = delegate
         agent.start()
         listener.resume()
-        retained = [agent, listener, delegate]
+        managementListener.resume()
+        retained = [agent, listener, delegate, managementListener, managementDelegate]
         log.info("agent listening on \(config.machServiceName, privacy: .public)")
         while true {
             RunLoop.main.run()

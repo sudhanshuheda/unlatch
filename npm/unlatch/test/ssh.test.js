@@ -88,3 +88,9 @@ test('cli argument parsing', () => {
   assert.throws(() => parseArgs(['connect', '--mount']), /needs a value/);
   assert.deepEqual(parseArgs(['share', '--', '--weird-dir']).args, ['--weird-dir']);
 });
+
+test('ssh URLs and config aliases cannot become command options', () => {
+  assert.throws(() => ssh.parseTarget('ssh://-bad/dir'), /may not start/);
+  assert.throws(() => ssh.parseTarget('ssh://-bad@host/dir'), /may not start/);
+  assert.throws(() => ssh.sshArgv({ host: '-bad', user: null }), /may not start/);
+});

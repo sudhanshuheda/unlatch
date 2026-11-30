@@ -103,8 +103,8 @@ pub unsafe extern "C" fn unlatch_dispatcher_new(
     r.unwrap_or(std::ptr::null_mut())
 }
 
-/// Submit one complete request frame (non-blocking). `fd` (or -1) is the content descriptor for
-/// a `Create`/`Modify` with `has_content: true`; ownership passes to libunlatch in every case (it
+/// Submit one complete request frame (non-blocking). `fd` (or -1) is the output for Mac `Fetch` or the input
+/// for `Create`/`Modify` with `has_content: true`; ownership passes to libunlatch in every case (it
 /// is closed if the frame is rejected). Returns false if the frame is malformed.
 ///
 /// # Safety

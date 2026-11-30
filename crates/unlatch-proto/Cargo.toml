@@ -3,6 +3,7 @@ name = "unlatch-proto"
 description = "Wire (client<->unlatchd) and IPC (extension<->engine) protocol for Unlatch"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

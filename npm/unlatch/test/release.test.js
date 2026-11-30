@@ -161,7 +161,7 @@ test('assemble main --no-darwin: no darwin optionalDependency, the rest pinned, 
   assert.match(fs.readFileSync(path.join(out, 'bin', 'unlatch.js'), 'utf8'), /^#!\/usr\/bin\/env node\n/);
 
   // Without the flag the darwin package stays (a full release).
-  const full = JSON.parse(fs.readFileSync(path.join(assembleMain([]), 'package.json'), 'utf8'));
+  const full = JSON.parse(fs.readFileSync(path.join(assembleMain(['--team-id', 'ABCDE12345', '--bundle-id', 'dev.example.unlatch']), 'package.json'), 'utf8'));
   assert.equal(full.optionalDependencies['unlatch-darwin-universal'], '9.9.9-alpha.1');
 });
 
@@ -178,4 +178,14 @@ test('the assembled --no-darwin installer, run as a real process on a (pretend) 
     assertMacMessage(r.stderr);
     assert.doesNotMatch(r.stderr, /at .*\.js:\d+/, 'no stack trace');
   }
+});
+
+test('an undeclared ambient platform package is not resolved', () => {
+  const sys = fakeSys({ platform: 'darwin', installerPackage: LINUX_ONLY });
+  let called = false;
+  assert.throws(() => platform.resolvePlatform(sys, { resolver: () => { called = true; return '/tmp/package.json'; } }), platform.NotPublishedError);
+  assert.equal(called, false);
+  const fixture = fakePlatform('darwin');
+  sys.env.UNLATCH_PLATFORM_DIR = fixture;
+  assert.equal(platform.resolvePlatform(sys).dir, fixture);
 });

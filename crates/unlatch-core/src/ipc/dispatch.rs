@@ -51,6 +51,19 @@ pub(crate) trait EngineApi: Send + Sync + 'static {
         progress: &dyn Fn(u64, u64),
         cancel: &CancelToken,
     ) -> Result<Fetched>;
+    fn fetch_to_file(
+        &self,
+        _id: ItemId,
+        _version: Option<u64>,
+        _file: File,
+        _progress: &dyn Fn(u64, u64),
+        _cancel: &CancelToken,
+    ) -> Result<IpcItem> {
+        Err(ProtoError::new(
+            ErrorCode::Protocol,
+            "fetch to file is unsupported",
+        ))
+    }
     fn create_with(
         &self,
         req: CreateRequest,
@@ -104,6 +117,16 @@ impl EngineApi for Engine {
         cancel: &CancelToken,
     ) -> Result<Fetched> {
         Engine::fetch(self, id, version, dest_dir, progress, cancel)
+    }
+    fn fetch_to_file(
+        &self,
+        id: ItemId,
+        version: Option<u64>,
+        file: File,
+        progress: &dyn Fn(u64, u64),
+        cancel: &CancelToken,
+    ) -> Result<IpcItem> {
+        Engine::fetch_to_file(self, id, version, file, progress, cancel)
     }
     fn create_with(
         &self,
@@ -200,8 +223,9 @@ pub(crate) fn dispatch_api(
 ) -> Disposition {
     let call = frame.call;
     let kind = fault_kind(&frame.msg);
-    // Content arrives as an fd only when the request declares it; anything else is closed here.
-    let content = if declares_content(&frame.msg) {
+    // A descriptor carries fetched output or uploaded input. Close it on other requests.
+    let content = if declares_content(&frame.msg) || matches!(&frame.msg, IpcRequest::Fetch { .. })
+    {
         fd.map(File::from)
     } else {
         None
@@ -291,16 +315,31 @@ pub(crate) fn dispatch_api(
             id,
             version,
             dest_dir,
-        } => match api.fetch(id, version, Path::new(&dest_dir), &progress, cancel) {
-            Ok(f) => match f.path.into_os_string().into_string() {
-                Ok(path) => IpcResponse::Fetched { path, item: f.item },
-                Err(p) => error_response(
-                    ProtoError::new(ErrorCode::Io, format!("fetched path is not UTF-8: {p:?}")),
-                    None,
-                ),
-            },
-            Err(e) => error_response(e, None),
-        },
+        } => {
+            if let Some(file) = content {
+                match api.fetch_to_file(id, version, file, &progress, cancel) {
+                    Ok(item) => IpcResponse::Fetched {
+                        path: String::new(),
+                        item,
+                    },
+                    Err(e) => error_response(e, None),
+                }
+            } else {
+                match api.fetch(id, version, Path::new(&dest_dir), &progress, cancel) {
+                    Ok(f) => match f.path.into_os_string().into_string() {
+                        Ok(path) => IpcResponse::Fetched { path, item: f.item },
+                        Err(p) => error_response(
+                            ProtoError::new(
+                                ErrorCode::Io,
+                                format!("fetched path is not UTF-8: {p:?}"),
+                            ),
+                            None,
+                        ),
+                    },
+                    Err(e) => error_response(e, None),
+                }
+            }
+        }
         IpcRequest::Create {
             template_id,
             parent,

@@ -30,6 +30,28 @@ function appFacts(sys) {
   return { plat, app };
 }
 
+// The trusted identity belongs to the installer package, not the platform manifest.
+function verifyApp(sys, appPath, app) {
+  const identity = sys.installerPackage && sys.installerPackage.unlatchSigningIdentity;
+  if (!identity || !/^[A-Z0-9]{10}$/.test(identity.teamId || '') ||
+      !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(identity.bundleId || '')) {
+    throw new Error('trusted macOS signing identity is missing or invalid in this installer');
+  }
+  if (app.bundle !== names.APP_BUNDLE || app.executable !== names.APP_EXECUTABLE ||
+      (app.bundleId && app.bundleId !== identity.bundleId)) {
+    throw new Error('platform app metadata does not match the trusted release identity');
+  }
+  const req = `=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "${identity.teamId}" and identifier "${identity.bundleId}"`;
+  for (const [cmd, args] of [
+    ['/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath]],
+    ['/usr/bin/codesign', ['--verify', '-R', req, appPath]],
+    ['/usr/sbin/spctl', ['--assess', '--type', 'execute', appPath]],
+  ]) {
+    const r = sys.run(cmd, args);
+    if (r.status !== 0) throw new Error(`macOS app signature verification failed for ${appPath}: ${String(r.stderr).trim() || cmd}`);
+  }
+}
+
 function candidateDirs(sys) {
   return [sys.paths.applications, path.join(sys.home, 'Applications')];
 }
@@ -68,11 +90,12 @@ function writableDir(sys, dir) {
 /**
  * Install or update the app from the platform package's zip. Unzips with `ditto -x -k` (keeps
  * the code signature and the stapled notarization ticket), swaps it in next to the old copy,
- * clears quarantine. Never replaces a newer installed app unless `reinstall` is set.
+ * preserves quarantine. Never replaces a newer installed app unless `reinstall` is set.
  * Returns { path, action: 'current'|'installed'|'updated'|'newer', version }.
  */
 function installApp(sys, ui, { app }, { reinstall = false } = {}) {
   const existing = findInstalled(sys, app.bundle);
+  if (existing) verifyApp(sys, existing, app);
   if (existing && !reinstall) {
     const v = plistValue(sys, existing, 'CFBundleShortVersionString');
     const cmp = v && app.version ? compareVersions(v, app.version) : null;
@@ -95,22 +118,35 @@ function installApp(sys, ui, { app }, { reinstall = false } = {}) {
   const dest = path.join(destDir, app.bundle);
   ui.step(`${existing ? 'updating' : 'installing'} ${app.bundle} ${app.version || ''} in ${destDir}`);
   const tmp = sys.fs.mkdtempSync(path.join(destDir, `.${names.CLI}-`));
+  let preserveTmp = false;
   try {
     const unzip = sys.run('ditto', ['-x', '-k', app.zip, tmp]);
     if (unzip.status !== 0) throw new Error(`ditto -x -k ${app.zip}: ${String(unzip.stderr).trim()}`);
     const staged = path.join(tmp, app.bundle);
     if (!exists(sys, path.join(staged, 'Contents', 'Info.plist'))) throw new Error(`${app.zip} does not contain ${app.bundle}`);
+    verifyApp(sys, staged, app);
+    let old = null;
     if (existing) {
       quitApp(sys, existing, app);
-      const old = path.join(tmp, `${app.bundle}.old`);
+      old = path.join(tmp, `${app.bundle}.old`);
       sys.fs.renameSync(existing, old);
     }
-    sys.fs.renameSync(staged, dest);
+    try {
+      sys.fs.renameSync(staged, dest);
+    } catch (e) {
+      if (old) {
+        try { sys.fs.renameSync(old, existing); }
+        catch (restore) {
+          // Preserve the only old copy for manual recovery.
+          preserveTmp = true;
+          throw new Error(`app replacement failed: ${e.message}; restore failed: ${restore.message}; previous app remains at ${old}`, { cause: e });
+        }
+      }
+      throw e;
+    }
   } finally {
-    sys.fs.rmSync(tmp, { recursive: true, force: true });
+    if (!preserveTmp) sys.fs.rmSync(tmp, { recursive: true, force: true });
   }
-  // npm does not set quarantine, but an unzip tool might have; never fatal.
-  sys.run('xattr', ['-dr', 'com.apple.quarantine', dest]);
   return { path: dest, action: existing ? 'updated' : 'installed', version: app.version };
 }
 
@@ -324,6 +360,7 @@ function installedOrThrow(sys) {
   const { app } = appFacts(sys);
   const p = findInstalled(sys, app.bundle);
   if (!p) throw new UserActionError(`${app.bundle} is not installed. Run \`${names.npx('connect <user@vm>:<folder>')}\` or \`${names.npx()}\`.`);
+  verifyApp(sys, p, app);
   return { app, appPath: p };
 }
 
@@ -390,6 +427,7 @@ function uninstall(sys, ui, opts) {
     else ui.ok(`${app.bundle} is not installed`);
     return;
   }
+  verifyApp(sys, appPath, app);
   if (!opts.yes) throw new UsageError(`This removes every VM from Finder and deletes ${appPath}. Re-run with --yes to confirm.`);
   const removed = [];
   const preserved = [];
@@ -427,6 +465,7 @@ function doctor(sys, ui) {
   const appPath = findInstalled(sys, app.bundle);
   if (!appPath) add('app', 'fail', `${app.bundle} is not installed`, names.npx());
   else {
+    verifyApp(sys, appPath, app);
     add('app', 'ok', `${appPath} (${plistValue(sys, appPath, 'CFBundleShortVersionString') || '?'})`);
     const bid = plistValue(sys, appPath, 'CFBundleIdentifier');
     if (bid) {

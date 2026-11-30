@@ -19,6 +19,9 @@ final class EngineAgent {
     /// (a damaged file, or a removal interrupted by an older version), keyed by identifier.
     /// Shown so they can be removed; no engine runs for them.
     private var orphans: [String: DomainRecord] = [:]
+    /// Never add while the system domain list is unknown; it may contain unsynced edits.
+    private var domainsChecked = false
+    private var checkingDomains = false
     /// Identifiers whose `NSFileProviderManager.remove` is in flight.
     private var removing: Set<String> = []
     /// Set when `domains.json` was unreadable at start; shown on the orphaned locations.
@@ -40,15 +43,18 @@ final class EngineAgent {
         shellEnv = ShellEnvironment.resolve()
         if shellEnv == nil { log.error("login shell environment unavailable; using launchd's") }
         let loaded = store.load()
+        if store.legacyDataPresent {
+            storeWarning = "Older VM data was left untouched at \(store.legacyRoot.path). Review the recovery instructions before removing any old Finder location."
+        }
         if let copy = loaded.keptCopy {
-            storeWarning = "The saved VM list was damaged; a copy is at \(copy.path)."
+            storeWarning = [storeWarning, "The saved VM list was damaged; a copy is at \(copy.path)."].compactMap { $0 }.joined(separator: " ")
             log.error("domains.json unreadable; copy kept at \(copy.path, privacy: .public)")
         }
         queue.sync {
             records = loaded.records
             for r in records { startHostLocked(r) }
         }
-        findOrphanedDomains()
+        queue.async { self.findOrphanedDomains() }
         // At agent start every domain may be sitting in the system's failure backoff from while
         // we were not running (MQ-005): clear it, and refresh the materialized set.
         for host in queue.sync(execute: { Array(hosts.values) }) {
@@ -93,10 +99,14 @@ final class EngineAgent {
 
     func add(_ record: DomainRecord) throws {
         _ = try SSHDestination.parse(record.destination)
-        guard !record.id.isEmpty, !record.remoteRoot.isEmpty else {
-            throw UnlatchFFIError(code: "InvalidArgument", msg: "id and remote root are required")
+        guard DomainRecord.isSafeIdentifier(record.id), !record.remoteRoot.isEmpty else {
+            throw UnlatchFFIError(code: "InvalidArgument", msg: "a safe id and remote root are required")
         }
         try queue.sync {
+            guard domainsChecked else {
+                findOrphanedDomains()
+                throw UnlatchFFIError(code: "CannotSync", msg: "Checking existing Finder locations. Try again in a moment.")
+            }
             guard !records.contains(where: { $0.id == record.id }), orphans[record.id] == nil else {
                 throw UnlatchFFIError(code: "Exists", msg: "a VM with id \(record.id) already exists")
             }
@@ -278,12 +288,16 @@ final class EngineAgent {
     /// Domains fileproviderd has for us that no record names. Not removed automatically (they
     /// may hold unsynced edits): listed, so Remove (which preserves those edits) reaches them.
     private func findOrphanedDomains() {
+        guard !checkingDomains, !domainsChecked else { return }
+        checkingDomains = true
         NSFileProviderManager.getDomainsWithCompletionHandler { [self] domains, error in
-            if let error {
-                log.error("list Finder domains: \(error.localizedDescription, privacy: .public)")
-                return
-            }
-            queue.sync {
+            queue.async { [self] in
+                checkingDomains = false
+                if let error {
+                    log.error("list Finder domains: \(error.localizedDescription, privacy: .public)")
+                    return
+                }
+                self.domainsChecked = true
                 for d in domains where !records.contains(where: { $0.id == d.identifier.rawValue }) {
                     let id = d.identifier.rawValue
                     log.error("Finder domain \(id, privacy: .public) has no record")

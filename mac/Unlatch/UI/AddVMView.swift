@@ -40,7 +40,7 @@ struct AddVMView: View {
     @State private var source: Source = .sshConfig
     @State private var alias = ""
     @State private var manual = ""
-    @State private var remoteRoot = "~"
+    @State private var remoteRoot = ""
     @State private var identity = ""
     @State private var displayName = ""
     @State private var useShellAgent = false

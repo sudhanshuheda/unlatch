@@ -45,6 +45,11 @@ impl Client {
     pub(crate) fn connect(path: &Path, domain: &str, timeout: Duration) -> Result<Client> {
         let sock = UnixStream::connect(path)
             .map_err(|e| offline(format!("connect {}: {e}", path.display())))?;
+        let peer =
+            sock::peer_uid(&sock).map_err(|e| offline(format!("identify socket peer: {e}")))?;
+        if peer != sock::euid() {
+            return Err(offline("socket peer has a different user ID"));
+        }
         sock::prepare(&sock).map_err(|e| offline(format!("configure socket: {e}")))?;
         let reader = sock
             .try_clone()

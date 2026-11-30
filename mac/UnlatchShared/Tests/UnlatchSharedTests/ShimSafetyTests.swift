@@ -36,6 +36,18 @@ final class ShimSafetyTests: XCTestCase {
 
     private func json(_ s: String) -> Data { Data(s.utf8) }
 
+    func testDomainIdentifiersStayWithinOnePathComponent() throws {
+        for id in ["", ".", "..", "../outside", "/absolute", "a/b", "a\0b"] {
+            XCTAssertFalse(DomainRecord.isSafeIdentifier(id), id)
+            let record = DomainRecord(id: id, displayName: "test", destination: "host", remoteRoot: "/")
+            let decoded = DomainRecordList.decode(try JSONEncoder().encode([record]))
+            XCTAssertTrue(decoded.damaged)
+            XCTAssertTrue(decoded.records.isEmpty)
+        }
+        XCTAssertTrue(DomainRecord.isSafeIdentifier("dev-123"))
+        XCTAssertTrue(DomainRecord.isSafeIdentifier("legacy.name"))
+    }
+
     /// A record written before `useShellAgent`/`exposeExec`/`registered` existed (or by a
     /// version that dropped one) must still load, with the defaults.
     func testDomainRecordDecodesWithMissingFlags() throws {

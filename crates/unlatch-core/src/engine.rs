@@ -1320,6 +1320,74 @@ impl Inner {
         Ok(Fetched { path: dest, item })
     }
 
+    pub(crate) fn fetch_to_file(
+        &self,
+        id: ItemId,
+        _version: Option<u64>,
+        mut output: std::fs::File,
+        progress: &dyn Fn(u64, u64),
+        cancel: &CancelToken,
+    ) -> Result<IpcItem> {
+        use std::io::{Read, Seek, SeekFrom, Write};
+        if !output
+            .metadata()
+            .map_err(|e| io("stat fetch output", e))?
+            .is_file()
+        {
+            return Err(err(
+                ErrorCode::Protocol,
+                "fetch output must be a regular file",
+            ));
+        }
+        let sh = &self.shared;
+        let item = sh.item(id)?;
+        output
+            .set_len(0)
+            .map_err(|e| io("truncate fetch output", e))?;
+        output
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| io("seek fetch output", e))?;
+        if item.symlink_blocked || item.entry.kind == Kind::Symlink {
+            let target = sh
+                .read_state()
+                .nodes
+                .get(&id)
+                .and_then(|n| n.entry.symlink_target.clone())
+                .unwrap_or_default();
+            if cancel.is_cancelled() {
+                return Err(err(ErrorCode::Cancelled, "fetch cancelled"));
+            }
+            output
+                .write_all(target.as_bytes())
+                .map_err(|e| io("write fetch output", e))?;
+            progress(target.len() as u64, target.len() as u64);
+            return Ok(item);
+        }
+        let (path, item) = sh.ensure_cached(id, progress, cancel)?;
+        let ver = item.entry.version.content;
+        let result = (|| {
+            let mut input = std::fs::File::open(path).map_err(|e| io("open cached file", e))?;
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                if cancel.is_cancelled() {
+                    return Err(err(ErrorCode::Cancelled, "fetch cancelled"));
+                }
+                let n = input
+                    .read(&mut buffer)
+                    .map_err(|e| io("read cached file", e))?;
+                if n == 0 {
+                    break;
+                }
+                output
+                    .write_all(&buffer[..n])
+                    .map_err(|e| io("write fetch output", e))?;
+            }
+            Ok(item)
+        })();
+        sh.cache.unpin(id, ver);
+        result
+    }
+
     pub(crate) fn read(&self, id: ItemId, offset: u64, len: u32) -> Result<Vec<u8>> {
         use std::os::unix::fs::FileExt;
         let sh = &self.shared;

@@ -73,6 +73,7 @@ function macSys({ answers = [], tty = false, installed = null } = {}) {
   const plat = fakePlatform('darwin');
   const app = fakeApp();
   const handlers = [
+    [(c) => c === '/usr/bin/codesign' || c === '/usr/sbin/spctl', {}],
     [(c) => c === 'ditto', (c, args) => {
       const plist = path.join(args[3], 'Unlatch.app', 'Contents', 'Info.plist');
       fs.mkdirSync(path.dirname(plist), { recursive: true });
@@ -88,7 +89,7 @@ function macSys({ answers = [], tty = false, installed = null } = {}) {
     [(c) => c.endsWith('/Contents/MacOS/Unlatch'), app.handler],
     [(c) => ['open', 'xattr', 'osascript', 'pkill'].includes(c), {}],
   ];
-  const sys = fakeSys({ platform: 'darwin', handlers, answers, tty, env: { UNLATCH_PLATFORM_DIR: plat } });
+  const sys = fakeSys({ platform: 'darwin', handlers, answers, tty, env: { UNLATCH_PLATFORM_DIR: plat }, installerPackage: { unlatchSigningIdentity: { teamId: 'ABCDE12345', bundleId: 'dev.example.unlatch' } } });
   fs.mkdirSync(path.join(sys.home, '.ssh', 'config.d'), { recursive: true });
   fs.writeFileSync(path.join(sys.home, '.ssh', 'config'), SSH_CONFIG);
   fs.writeFileSync(path.join(sys.home, '.ssh', 'config.d', 'work'), 'Host work-vm\n  HostName 203.0.113.9\n  User ci\n');
@@ -110,7 +111,7 @@ function steps(sys) {
       if (cmd === 'ssh') return 'ssh test';
       return cmd.split('/').pop();
     })
-    .filter((s) => s !== 'PlistBuddy')
+    .filter((s) => !['PlistBuddy', 'codesign', 'spctl'].includes(s))
     .filter((s, i, a) => !(s === 'cli status' && a[i - 1] === 'cli status')); // collapse polling
 }
 
@@ -118,7 +119,7 @@ test('connect: fresh install → launch → add → wait live → open, in that 
   const { sys, app } = macSys();
   const code = await main(['connect', 'sam@devbox.tail1234.ts.net:~/code', '--json'], sys);
   assert.equal(code, 0, sys.stderr() + sys.stdout());
-  assert.deepEqual(steps(sys), ['ssh test', 'ditto -x -k', 'xattr', 'open -g', 'cli status', 'cli add', 'cli status', 'cli open']);
+  assert.deepEqual(steps(sys), ['ssh test', 'ditto -x -k', 'open -g', 'cli status', 'cli add', 'cli status', 'cli open']);
   // The ~/.ssh/config alias whose HostName matches is used, so its User/IdentityFile apply.
   const add = app.log.find((l) => l[0] === 'add');
   assert.deepEqual(add, ['add', '--name', 'dev-code', '--host', 'dev', '--root', '~/code']);
@@ -152,7 +153,7 @@ test('connect: the app is not reinstalled when the same version is present', asy
 test('update: an older app is replaced, then the agent is repaired (MQ-062/063)', async () => {
   const { sys, app } = macSys({ installed: '0.1.0' });
   assert.equal(await main(['update', '--json'], sys), 0, sys.stderr());
-  assert.deepEqual(steps(sys), ['ditto -x -k', 'osascript', 'pkill', 'xattr', 'open -g', 'cli repair-agent', 'cli status']);
+  assert.deepEqual(steps(sys), ['ditto -x -k', 'osascript', 'pkill', 'open -g', 'cli repair-agent', 'cli status']);
   assert.ok(app.log.some((l) => l[0] === 'repair-agent'));
   assert.equal(fs.readFileSync(path.join(sys.paths.applications, 'Unlatch.app', 'Contents', 'Info.plist'), 'utf8'), '0.2.0');
   assert.equal(JSON.parse(sys.stdout()).action, 'updated');
@@ -288,4 +289,24 @@ test('connect with the unedited `<your-ssh-host>` placeholder is a usage error t
   assert.equal(r.code, 'usage');
   assert.match(r.error, /replace <your-ssh-host> with the address or ~\/\.ssh\/config Host alias/);
   assert.ok(!sys.calls.length, 'nothing may run before the target is fixed');
+});
+
+test('untrusted staged or existing apps never run, replace, or lose quarantine', async () => {
+  for (const installed of [null, '0.2.0']) {
+    for (const command of installed ? [['status'], ['doctor'], ['uninstall', '--yes'], ['update']] : [['update']]) {
+      const { sys } = macSys({ installed });
+      const run = sys.run;
+      sys.run = (cmd, args, opts) => cmd === '/usr/sbin/spctl' ? { status: 1, stderr: 'rejected' } : run(cmd, args, opts);
+      assert.notEqual(await main([...command, '--json'], sys), 0, command.join(' '));
+      assert.ok(!sys.calls.some(c => c.cmd === 'open' || c.cmd.endsWith('/Contents/MacOS/Unlatch') || c.cmd === 'xattr'));
+      if (installed) assert.equal(fs.readFileSync(path.join(sys.paths.applications, 'Unlatch.app', 'Contents', 'Info.plist'), 'utf8'), installed);
+    }
+  }
+});
+
+test('missing trusted identity fails closed before an app is run', async () => {
+  const { sys } = macSys({ installed: '0.2.0' });
+  delete sys.installerPackage.unlatchSigningIdentity;
+  assert.notEqual(await main(['status', '--json'], sys), 0);
+  assert.ok(!sys.calls.some(c => c.cmd.endsWith('/Contents/MacOS/Unlatch')));
 });

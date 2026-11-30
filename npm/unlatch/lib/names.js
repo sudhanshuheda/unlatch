@@ -8,7 +8,7 @@
 
 const PRODUCT = 'Unlatch';
 const TAGLINE = 'Unlatch your VM.';
-const HOMEPAGE = 'https://unlatch.dev'; // intended home; not registered yet, never claim it is live
+const HOMEPAGE = 'https://github.com/sudhanshuheda/unlatch#readme';
 const REPO_URL = 'https://github.com/sudhanshuheda/unlatch';
 const BUILD_FROM_SOURCE_URL = `${REPO_URL}#building-from-source`;
 // Said next to REPO_URL links while the repository is private; set to null once it is public.

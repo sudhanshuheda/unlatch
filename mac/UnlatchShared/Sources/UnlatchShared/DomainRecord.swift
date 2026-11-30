@@ -52,7 +52,12 @@ public struct DomainRecord: Codable, Equatable, Identifiable {
         registered = try c.decodeIfPresent(Bool.self, forKey: .registered) ?? false
     }
 
-    /// A stable, unique identifier: a slug of the display name plus random hex.
+    /// IDs also name local directories; they must be exactly one path component.
+    public static func isSafeIdentifier(_ id: String) -> Bool {
+        !id.isEmpty && id != "." && id != ".." && !id.contains("/") && !id.contains("\0")
+    }
+
+    /// A stable, unique identifier built from the display name and random hex.
     public static func makeIdentifier(displayName: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         let slug = displayName.lowercased()
@@ -90,7 +95,7 @@ public enum DomainRecordList {
         var records: [DomainRecord] = []
         var damaged = false
         for e in entries {
-            guard let r = e.record, seen.insert(r.id).inserted else {
+            guard let r = e.record, DomainRecord.isSafeIdentifier(r.id), seen.insert(r.id).inserted else {
                 damaged = true
                 continue
             }

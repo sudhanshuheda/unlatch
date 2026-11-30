@@ -22,7 +22,7 @@ private let replyTrampoline: UnlatchReplyCallback = { ctx, bytes, len, fd in
 
 /// One XPC connection from a client (the extension or the menu-bar UI). IPC frames go to a
 /// libunlatch dispatcher bound to the domain named by the connection's first `Hello`.
-final class ClientSession: NSObject, UnlatchEngineXPC {
+final class ClientSession: NSObject, UnlatchEngineXPC, UnlatchManagementXPC {
     private weak var connection: NSXPCConnection?
     private weak var agent: EngineAgent?
     private let queue = DispatchQueue(label: "unlatch.agent.session")
@@ -86,7 +86,24 @@ final class ClientSession: NSObject, UnlatchEngineXPC {
             if fd >= 0 { Darwin.close(fd) }
             return
         }
-        guard let d = dispatcher else { return }
+        guard let d = dispatcher else {
+            if fd >= 0 { Darwin.close(fd) }
+            return
+        }
+        // Fetch must never let a client choose a pathname for the unsandboxed agent.
+        guard let request = try? UnlatchCodec.decodeRequest(frame) else {
+            if fd >= 0 { Darwin.close(fd) }
+            return
+        }
+        if case .confirmPaused = request.msg {
+            if fd >= 0 { Darwin.close(fd) }
+            replyError(call: request.call, code: .protocol, "ConfirmPaused requires the management service")
+            return
+        }
+        if case .fetch = request.msg, fd < 0 {
+            replyError(call: request.call, code: .protocol, "Fetch requires an output file descriptor")
+            return
+        }
         let ok = frame.withUnsafeBytes { raw in
             unlatch_dispatcher_submit(d, raw.bindMemory(to: UInt8.self).baseAddress, raw.count, fd)
         }

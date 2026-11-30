@@ -1001,6 +1001,18 @@ impl EngineApi for Mock {
             item: item(id.0, "f"),
         })
     }
+    fn fetch_to_file(
+        &self,
+        id: ItemId,
+        _version: Option<u64>,
+        mut file: std::fs::File,
+        _progress: &dyn Fn(u64, u64),
+        _cancel: &CancelToken,
+    ) -> Result<IpcItem> {
+        self.log(format!("fetch-to-file {id}"));
+        file.write_all(b"content").expect("write output");
+        Ok(item(id.0, "f"))
+    }
     fn create_with(
         &self,
         mut req: CreateRequest,
@@ -1213,6 +1225,26 @@ fn mapping_of_simple_requests() {
         "{calls:?}"
     );
     assert!(calls.contains(&"confirm true".to_string()), "{calls:?}");
+}
+
+#[test]
+fn fetch_with_fd_uses_the_descriptor_instead_of_the_supplied_path() {
+    let dir = tmpdir();
+    let path = dir.path().join("output");
+    let file = std::fs::File::create(&path).unwrap();
+    let m = Mock::default();
+    let (out, _) = run(
+        &m,
+        IpcRequest::Fetch {
+            id: ItemId(3),
+            version: None,
+            dest_dir: "/ignored".into(),
+        },
+        Some(file.into()),
+        &no_fault,
+    );
+    assert_eq!(std::fs::read(path).unwrap(), b"content");
+    assert!(matches!(out.last(), Some(IpcResponse::Fetched { path, .. }) if path.is_empty()));
 }
 
 #[test]

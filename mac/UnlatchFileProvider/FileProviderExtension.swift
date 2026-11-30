@@ -1,3 +1,4 @@
+import Darwin
 import FileProvider
 import Foundation
 import os
@@ -72,33 +73,39 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             return progress
         }
         let destination: URL
+        let handle: FileHandle
         do {
             guard let manager = NSFileProviderManager(for: domain) else {
                 throw ErrorMapping.fileProvider(.cannotSynchronize, "no manager for domain")
             }
-            // The engine clones the content here (same volume as its cache), never to a path the
-            // extension chose elsewhere (review §2(a)2).
-            destination = try manager.temporaryDirectoryURL()
+            let directory = try manager.temporaryDirectoryURL()
+            destination = directory.appendingPathComponent("unlatch-\(UUID().uuidString)")
+            let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         } catch {
             completionHandler(nil, nil, error)
             return progress
         }
         let version = requestedVersion.flatMap { VersionCoding.decode($0.contentVersion) }
         let call = engine.request(
-            .fetch(id: id, version: version, destDir: destination.path),
-            site: .fetch,
+            .fetch(id: id, version: version, destDir: ""),
+            site: .fetch, fileHandle: handle,
             progress: { done, total in
                 progress.totalUnitCount = Int64(clamping: max(total, 1))
                 progress.completedUnitCount = Int64(clamping: done)
             }
         ) { result in
+            try? handle.close()
             switch result {
-            case let .success(.fetched(path, item)):
+            case let .success(.fetched(_, item)):
                 progress.completedUnitCount = progress.totalUnitCount
-                completionHandler(URL(fileURLWithPath: path), UnlatchItem(item), nil)
+                completionHandler(destination, UnlatchItem(item), nil)
             case let .success(other):
+                try? FileManager.default.removeItem(at: destination)
                 completionHandler(nil, nil, EngineConnection.unexpected(other, for: "Fetch"))
             case let .failure(error):
+                try? FileManager.default.removeItem(at: destination)
                 completionHandler(nil, nil, error)
             }
         }

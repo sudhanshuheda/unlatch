@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Assemble publishable npm package directories (then `npm pack` / `npm publish` them).
 //
-//   node npm/scripts/assemble.mjs main     --out DIR [--version V] [--no-darwin]
+//   node npm/scripts/assemble.mjs main     --out DIR [--version V] [--no-darwin | --team-id ID --bundle-id ID]
 //   node npm/scripts/assemble.mjs platform --key linux-x64|linux-arm64 --out DIR
 //        --unlatchd FILE --unlatch FILE [--version V] [--crate-version V]
 //   node npm/scripts/assemble.mjs platform --key darwin-universal --out DIR
@@ -139,7 +139,7 @@ function platformPkg(o) {
   }
   fs.writeFileSync(
     path.join(out, 'README.md'),
-    `# ${pkg.name}\n\n${pkg.description}\n\nSee https://www.npmjs.com/package/unlatch.\n`
+    `# ${pkg.name}\n\n${pkg.description}\n\nSee https://www.npmjs.com/package/unlatchfs.\n`
   );
   writeJson(path.join(out, 'manifest.json'), manifest);
   copyLicenses(out);
@@ -157,7 +157,15 @@ function mainPkg(o) {
     if (fs.existsSync(s)) fs.cpSync(s, path.join(out, f), { recursive: true });
   }
   pkg.version = version;
-  if (o['no-darwin']) delete pkg.optionalDependencies['unlatch-darwin-universal'];
+  if (o['no-darwin']) {
+    delete pkg.optionalDependencies['unlatch-darwin-universal'];
+    delete pkg.unlatchSigningIdentity;
+  } else {
+    const teamId = o['team-id'];
+    const bundleId = o['bundle-id'];
+    if (typeof teamId !== 'string' || !/^[A-Z0-9]{10}$/.test(teamId) || typeof bundleId !== 'string' || !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(bundleId)) die('valid --team-id and --bundle-id are required for a Mac release');
+    pkg.unlatchSigningIdentity = { teamId, bundleId };
+  }
   for (const k of Object.keys(pkg.optionalDependencies)) pkg.optionalDependencies[k] = version;
   delete pkg.scripts;
   delete pkg.devDependencies;

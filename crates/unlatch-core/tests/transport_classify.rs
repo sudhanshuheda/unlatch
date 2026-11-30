@@ -149,7 +149,10 @@ fn argv_background_vs_interactive() {
         "ServerAliveCountMax=3",
         "BatchMode=yes",
         "ControlMaster=auto",
-        "ControlPath=~/.ssh/unlatch-%C",
+        "ForwardAgent=no",
+        "ForwardX11=no",
+        "ClearAllForwardings=yes",
+        "ControlPath=~/.ssh/unlatch-fs-%C",
         "ControlPersist=10m",
         "IdentitiesOnly=yes",
     ] {

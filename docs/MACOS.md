@@ -57,13 +57,13 @@ sides cannot drift apart unnoticed.
 ## 2. Building
 
 Requirements: macOS 14 or later with Xcode 16 or later (the app itself targets macOS 13+),
-[rustup](https://rustup.rs) (Rust 1.85 or later), [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+[rustup](https://rustup.rs) (Rust 1.89 or later), [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 (`brew install xcodegen`), and, to bundle `unlatchd`, `zig` and `cargo-zigbuild`
 (`brew install zig && cargo install cargo-zigbuild`).
 
 **Quick path:** `mac/scripts/dev-install.sh [--prebuilt DIR]` does all of the steps below plus
 signing and installing: it checks that full Xcode is selected, its license accepted and first
-launch done, Rust 1.85 or later, and XcodeGen; finds the team of a valid Apple Development
+launch done, Rust 1.89 or later, and XcodeGen; finds the team of a valid Apple Development
 certificate and writes `mac/Signing.local.xcconfig`; builds; installs `/Applications/Unlatch.app`
 (re-registering the background agent when it replaces an existing copy); and opens it. Each
 missing prerequisite stops it with the exact fix. `--check` only checks; `--unsigned --no-install`
@@ -131,7 +131,7 @@ or pass them to `xcodebuild` (`UNLATCH_TEAM_ID=… UNLATCH_BUNDLE_PREFIX=…`). 
   team-prefixed: a `group.` id needs a provisioning profile, and macOS 15 and later prompt for (and
   macOS 27 denies) access to another app's group container;
 * bundle ids `<prefix>.unlatch`, `<prefix>.unlatch.fileprovider`, `<prefix>.unlatch.askpass`;
-* MachService `<app group>.engine`. A sandboxed process may look up Mach services whose names
+* MachServices `<app group>.engine` and `<app group>.management`. A sandboxed process may look up Mach services whose names
   start with one of its app groups, which is how the extension finds the agent;
 * LaunchAgent `<prefix>.unlatch.agent.plist`, generated at build time by
   `mac/scripts/gen-launchagent.sh`;
@@ -173,7 +173,7 @@ rejects ad-hoc peers by design. So there are three tiers:
   or `keychain-access-groups`;
 * `NSExtensionFileProviderDocumentGroup` and `UnlatchAppGroup` equal that group; the pipeline
   depths are 16 (download) and 4 (upload); `NSLocalNetworkUsageDescription` is present;
-* the LaunchAgent's `MachServices` is exactly `{<group>.engine}`, it has `KeepAlive` and `--agent`,
+* the LaunchAgent's `MachServices` contains exactly `<group>.engine` and `<group>.management`, it has `KeepAlive` and `--agent`,
   and its `BundleProgram` exists;
 * `unlatch-askpass` and both unlatchd binaries are in the bundle, with checksums that match.
 
@@ -325,7 +325,7 @@ Engine config (JSON; unknown keys are rejected):
   "name": "devbox-3fa2c1",
   "transport": {"ssh": {"destination": "devbox", "port": 22, "identity": "/Users/me/.ssh/id_ed25519", "extra_args": []}},
   "remote_root": "~/code",
-  "state_dir": "/Users/me/Library/Group Containers/<group>/Library/Application Support/Unlatch/domains/<id>/state",
+  "state_dir": "/Users/me/Library/Application Support/Unlatch/<group>/domains/<id>/state",
   "client_name": "Sam's MacBook",
   "cache_dir": "…", "temp_dir": "…",
   "unlatchd_upload": [{"arch": "x86_64", "path": "…/Resources/unlatchd/unlatchd-x86_64", "sha256_hex": "…"}],
@@ -344,15 +344,25 @@ per_container, bytes_per_min, burst}`, `default_lazy_names`, `list_timeout_ms`,
 Events (`event_cb`, JSON with `"type"` and `"domain"`): `WorkingSetChanged {anchor}`,
 `ErrorResolved`, `Reimport {below}`, `NeedsUser {reason, url}`, `StatusChanged {status}`.
 
-The agent keeps its state in the app-group container, under
-`Library/Application Support/Unlatch/`: `domains.json` holds the configured VMs, and
-`domains/<id>/{state,cache,tmp}` each engine's replica, content cache and staging area. The cache
-is on the same volume as the extension's temporary directory, so a fetch is a `clonefile`, not a
-copy. A record that cannot be read (an unknown schema, a hand edit) is skipped instead of
-dropping every VM, missing flags default to off, and a damaged `domains.json` is first copied to
-`domains.json.unreadable-<date>`. At start the agent compares its records with the Finder
-domains the system has for Unlatch; a domain without a record is listed in the menu (and by
-`--cli status`) so that it can be removed, never removed automatically.
+The agent keeps authoritative state outside the extension's app-group container, under
+`~/Library/Application Support/Unlatch/<group>/`: `domains.json` holds configured VMs, and
+`domains/<id>/{state,cache,tmp}` holds each engine's replica, cache and staging area. Fetches use
+an exclusively created file in the system's File Provider temporary directory, passed to the
+agent as an open descriptor. Cached content is copied into that descriptor.
+
+Older pre-release state in `~/Library/Group Containers/<group>/Library/Application Support/Unlatch/`
+is left untouched and is not automatically imported, because the extension could modify it. A
+registered Finder location without a new private record is listed as an orphan, with the old
+location shown. Recovery is manual: retain the old data, inspect it before using its settings,
+and preserve any pending edits. Do not replace or remove the Finder location until its edits are
+safely recovered; removal uses the system's preserve-dirty-data mode described below. Re-add the
+VM only after reviewing its settings and handling those edits. No legacy data is deleted by this
+migration.
+
+A record that cannot be read is skipped rather than dropping every VM; missing flags default to
+off, and a damaged `domains.json` is first copied to `domains.json.unreadable-<date>`. At start
+the agent compares its records with Finder domains. A domain without a record is listed in the
+menu and by `--cli status`; it is never removed automatically.
 
 Removing a VM (menu "Remove…", `--cli remove`, `npx unlatch remove`/`uninstall`) stops its
 engine, then calls `NSFileProviderManager.remove(_:mode: .preserveDirtyUserData)`. Files on the

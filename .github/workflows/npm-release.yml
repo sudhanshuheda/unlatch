@@ -36,7 +36,7 @@ on:
         required: true
 
 permissions:
-  contents: write   # read the (draft) release's assets
+  contents: write   # access the draft release assets
   id-token: write   # npm provenance
 
 env:
@@ -57,7 +57,7 @@ jobs:
           RUN_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
           TAG="${INPUT_TAG:-$RUN_TAG}"
-          case "$TAG" in v[0-9]*) ;; *) echo "::error::not a release tag: $TAG"; exit 1 ;; esac
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || { echo "::error::invalid release tag"; exit 1; }
           VERSION="${TAG#v}"
           case "$VERSION" in *-*) NPM_TAG=next ;; *) NPM_TAG=latest ;; esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -131,12 +131,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.meta.outputs.version }}
+          EXPECTED_TEAM: ${{ vars.UNLATCH_TEAM_ID }}
+          EXPECTED_PREFIX: ${{ vars.UNLATCH_BUNDLE_PREFIX }}
         run: |
+          [ -n "$EXPECTED_TEAM" ] && [ -n "$EXPECTED_PREFIX" ] || { echo "::error::release signing identity is not configured"; exit 1; }
           gh release download "${{ needs.meta.outputs.tag }}" --pattern '*.dmg' --dir dmg
           DMG=$(ls dmg/*.dmg | head -n 1)
           MNT=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG"
           APP=$(ls -d "$MNT"/*.app | head -n 1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --verify -R "=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$EXPECTED_TEAM\" and identifier \"$EXPECTED_PREFIX.unlatch\"" "$APP"
           spctl -a -vv -t exec "$APP"
           xcrun stapler validate "$APP"
           NAME=$(basename "$APP")
@@ -190,6 +195,8 @@ jobs:
       - name: Assemble the four packages
         env:
           V: ${{ needs.meta.outputs.version }}
+          EXPECTED_TEAM: ${{ vars.UNLATCH_TEAM_ID }}
+          EXPECTED_PREFIX: ${{ vars.UNLATCH_BUNDLE_PREFIX }}
         run: |
           chmod +x linux/*
           node npm/scripts/assemble.mjs platform --key linux-x64 --version "$V" --out dist/linux-x64 \
@@ -201,7 +208,7 @@ jobs:
           node npm/scripts/assemble.mjs platform --key darwin-universal --version "$V" --out dist/darwin-universal \
             --app-zip "darwin/$(field bundle).zip" --app-bundle "$(field bundle)" --app-executable "$(field executable)" \
             --bundle-id "$(field bundle_id)" --app-version "$(field version)" --unlatch darwin/unlatch
-          node npm/scripts/assemble.mjs main --version "$V" --out dist/unlatch
+          node npm/scripts/assemble.mjs main --version "$V" --team-id "$EXPECTED_TEAM" --bundle-id "$EXPECTED_PREFIX.unlatch" --out dist/unlatch
           for d in dist/*; do (cd "$d" && npm pack --dry-run 2>&1 | tail -n 4); done
       # Idempotent: versions already on the registry are skipped, so "Re-run failed jobs" (or a
       # workflow_dispatch for the same tag) after a partial failure publishes only what is
